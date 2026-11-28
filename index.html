@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VeriChain — Tamper-Proof Credentials on Avalanche</title>
+  <link rel="stylesheet" href="style.css?v=verichain-dark-crimson-1" />
+  <script src="https://cdn.jsdelivr.net/npm/ethers@6.13.4/dist/ethers.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+  <script>window.QRCode || document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"><\/script>');</script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo-badge">VC</div>
+      <div>
+        <h1>VeriChain</h1>
+        <span class="subtitle">Certificates you can trust</span>
+      </div>
+    </div>
+
+    <div class="wallet-controls">
+      <span id="networkBadge" class="pill pill-muted">Not connected</span>
+      <button id="connectWalletBtn" class="btn btn-primary">Connect wallet</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Contract Config Bar (auto-hidden once DEFAULT_CONTRACT_ADDRESS is set in app.js) -->
+    <section id="configBar" class="config-bar card">
+      <div class="config-row">
+        <div>
+          <strong>Smart Contract Address (Fuji C-Chain)</strong>
+          <p class="hint">Deploy <code>CredentialRegistry.sol</code> in Remix, then paste the contract address here (or hardcode it in <code>app.js</code>).</p>
+        </div>
+        <div class="config-input-group">
+          <input id="contractAddressInput" type="text" placeholder="0x... deployed contract address" />
+          <button id="saveContractBtn" class="btn btn-secondary">Load Contract</button>
+          <a id="explorerContractLink" href="https://explorer-test.avax.network/c-chain" target="_blank" rel="noopener" class="btn btn-ghost">Explorer ↗</a>
+        </div>
+      </div>
+    </section>
+
+    <div id="statusBanner" class="status-banner hidden"></div>
+
+    <section class="hero" aria-labelledby="heroTitle">
+      <div class="hero-copy">
+        <span class="hero-kicker">VERICHAIN · BUILT ON AVALANCHE</span>
+        <h2 id="heroTitle">A certificate should be easy to trust.</h2>
+        <p>VeriChain helps universities and event organizers issue digital credentials that are difficult to fake. Each credential is recorded on the Avalanche blockchain, so anyone can check that it is genuine — using its ID or the original certificate file.</p>
+        <div class="hero-actions">
+          <button type="button" id="heroVerifyBtn" class="btn btn-primary">Verify a credential</button>
+          <button type="button" id="heroIssueBtn" class="btn btn-ghost">Issue a credential</button>
+        </div>
+        <p class="hero-note">Anyone can verify a credential. Only approved institutions can issue one.</p>
+      </div>
+      <div class="hero-card">
+        <h3>How it works</h3>
+        <ol class="hero-steps">
+          <li><span>1</span><div><strong>Issue</strong><p>An approved institution creates a digital credential.</p></div></li>
+          <li><span>2</span><div><strong>Keep</strong><p>The credential is linked to its holder and cannot be transferred.</p></div></li>
+          <li><span>3</span><div><strong>Verify</strong><p>Anyone can check its record or compare the original file.</p></div></li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- Live On-Chain Stats -->
+    <section class="stats-grid">
+      <div class="stat-card card">
+        <span class="stat-label">Credentials issued</span>
+        <strong id="statIssued" class="stat-value">—</strong>
+      </div>
+      <div class="stat-card card">
+        <span class="stat-label">Fee per issue</span>
+        <strong id="statFee" class="stat-value">—</strong>
+      </div>
+      <div class="stat-card card">
+        <span class="stat-label">Fees collected</span>
+        <strong id="statRevenue" class="stat-value">—</strong>
+      </div>
+      <div class="stat-card card">
+        <span class="stat-label">Your access</span>
+        <strong id="statRole" class="stat-value">Not Connected</strong>
+      </div>
+    </section>
+
+    <!-- Navigation Tabs -->
+    <nav class="tabs">
+      <button class="tab-btn active" data-tab="verifyTab">Verify</button>
+      <button class="tab-btn" data-tab="issueTab">Issue</button>
+      <button class="tab-btn" data-tab="walletTab">My credentials</button>
+    </nav>
+
+    <!-- TAB 1: VERIFY CREDENTIAL -->
+    <section id="verifyTab" class="tab-panel active card">
+      <h2>Verify a credential</h2>
+      <p class="hint">Enter the credential ID, or upload the original certificate file. You do not need to connect a wallet.</p>
+
+      <div class="two-col">
+        <div class="subcard">
+          <h3>Verify with an ID</h3>
+          <div class="inline-form">
+            <input id="verifyIdInput" type="number" min="1" placeholder="Enter Token ID (e.g. 1)" />
+            <button id="verifyIdBtn" class="btn btn-primary">Verify ID</button>
+          </div>
+        </div>
+
+        <div class="subcard">
+          <h3>Verify with a file</h3>
+          <label class="file-drop" for="verifyFileInput">
+            <input id="verifyFileInput" type="file" />
+            <span>Choose the original PDF or image. VeriChain compares its digital fingerprint with the on-chain record.</span>
+          </label>
+          <div id="verifyFileHashPreview" class="mono-small"></div>
+        </div>
+      </div>
+
+      <div id="verifyResult" class="result-box hidden"></div>
+    </section>
+
+    <!-- TAB 2: ISSUE CREDENTIAL -->
+    <section id="issueTab" class="tab-panel card">
+      <h2>Issue a credential</h2>
+      <p class="hint">Approved institutions can create a credential for a recipient. Each credential is linked to the recipient's wallet and cannot be transferred.</p>
+
+      <form id="issueForm" class="form-grid">
+        <div class="field">
+          <label for="recipientAddress">Recipient wallet address</label>
+          <div class="inline-form">
+            <input id="recipientAddress" type="text" required placeholder="0x..." />
+            <button type="button" id="fillMyAddressBtn" class="btn btn-ghost">Use My Wallet</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="recipientName">Recipient name</label>
+          <input id="recipientName" type="text" required placeholder="e.g., Ayesha Khan" />
+          <span class="field-help">Used on the certificate preview. The name is not stored on the blockchain.</span>
+        </div>
+
+        <div class="field">
+          <label for="credTitle">What is the credential for?</label>
+          <input id="credTitle" type="text" required placeholder="e.g., B.S. Computer Science / BASECAMP 2026 Winner" />
+        </div>
+
+        <div class="field">
+          <label for="credCategory">Category</label>
+          <select id="credCategory">
+            <option value="Degree">University Degree</option>
+            <option value="Hackathon">Hackathon / Event</option>
+            <option value="Course">Bootcamp / Course</option>
+            <option value="Employment">Employment / Internship</option>
+          </select>
+        </div>
+
+        <div class="field full-width">
+          <label for="issueFileInput">Original certificate file (optional)</label>
+          <input id="issueFileInput" type="file" />
+          <div id="issueHashPreview" class="mono-small">Upload the certificate to fingerprint the file. If you skip it, a unique fingerprint is made from the credential details.</div>
+        </div>
+
+        <div class="field full-width actions-row">
+          <button type="submit" id="issueSubmitBtn" class="btn btn-primary">Issue credential</button>
+          <span id="issueFeeNote" class="hint"></span>
+        </div>
+      </form>
+
+      <div id="issueResult" class="result-box hidden"></div>
+
+      <details class="advanced-tools">
+        <summary>Issuing many credentials? <span>Open batch tools</span></summary>
+        <div class="subcard batch-card">
+        <h3>Issue multiple credentials</h3>
+        <p class="hint">Upload a CSV containing each recipient wallet, name, credential title, category, and 64-character SHA-256 fingerprint. You can issue up to 100 credentials in one batch.</p>
+        <div class="stack-form">
+          <input id="batchCsvInput" type="file" accept=".csv,text/csv" />
+          <button type="button" id="batchIssueBtn" class="btn btn-secondary">Issue batch</button>
+        </div>
+        <div id="batchPreview" class="mono-small"></div>
+        </div>
+      </details>
+    </section>
+
+    <!-- TAB 3: STUDENT WALLET -->
+    <section id="walletTab" class="tab-panel card">
+      <h2>My credentials</h2>
+      <p class="hint">View the credentials linked to a wallet address. Connect your wallet or enter an address below.</p>
+
+      <div class="inline-form" style="margin-bottom: 1rem;">
+        <input id="holderAddressInput" type="text" placeholder="Paste any 0x... wallet address (defaults to connected wallet)" />
+        <button id="loadHolderBtn" class="btn btn-primary">Show credentials</button>
+        <button id="downloadNamePackBtn" type="button" class="btn btn-secondary">Export names (CSV)</button>
+      </div>
+
+      <div id="holderCredentialsList" class="cred-list"></div>
+    </section>
+
+    <!-- TAB 4: PLATFORM & MONETIZATION -->
+    <section id="adminTab" class="tab-panel card">
+      <h2>Admin settings</h2>
+      <p class="hint">These controls are for the platform owner. Use them to approve institutions, manage issuing fees, or transfer contract ownership.</p>
+
+      <div class="two-col">
+        <div class="subcard">
+          <h3>Authorize New Institution</h3>
+          <form id="authorizeIssuerForm" class="stack-form">
+            <input id="newIssuerAddr" type="text" required placeholder="Institution Wallet 0x..." />
+            <input id="newIssuerName" type="text" required placeholder="Institution Name (e.g., GIK Institute)" />
+            <button type="submit" class="btn btn-primary">Authorize Issuer</button>
+          </form>
+        </div>
+
+        <div class="subcard">
+          <h3>Protocol Fee &amp; Treasury</h3>
+          <form id="feeForm" class="stack-form">
+            <input id="newMintFeeInput" type="number" step="0.0001" min="0" required placeholder="New Fee in AVAX (e.g., 0.001)" />
+            <button type="submit" class="btn btn-secondary">Update Mint Fee</button>
+          </form>
+          <hr class="divider" />
+          <div class="treasury-row">
+            <span>Contract Balance: <strong id="treasuryBalance">—</strong></span>
+            <button id="withdrawFeesBtn" class="btn btn-primary">Withdraw Fees</button>
+          </div>
+        </div>
+
+        <div class="subcard">
+          <h3>Transfer Platform Ownership</h3>
+          <form id="transferOwnerForm" class="stack-form">
+            <input id="newOwnerAddr" type="text" required placeholder="New platform owner wallet 0x..." />
+            <button type="submit" class="btn btn-danger">Transfer Ownership</button>
+          </form>
+          <p class="hint">This changes the contract administrator. Existing soulbound credentials remain non-transferable.</p>
+        </div>
+      </div>
+
+      <div id="adminResult" class="result-box hidden"></div>
+    </section>
+  </main>
+
+  <!-- Printable / Downloadable Certificate Modal -->
+  <div id="certModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="certModalTitle">
+    <div class="modal-shell">
+      <div class="modal-toolbar no-print">
+        <strong id="certModalTitle">Certificate Preview</strong>
+        <div class="modal-actions">
+          <button type="button" id="downloadCertPngBtn" class="btn btn-primary">Download PNG</button>
+          <button type="button" id="printCertPdfBtn" class="btn btn-secondary">Save as PDF / Print</button>
+          <button type="button" id="closeCertModalBtn" class="btn btn-ghost">Close</button>
+        </div>
+      </div>
+
+      <article id="certPreviewCard" class="certificate-sheet">
+        <div class="cert-border">
+          <div class="cert-top-row">
+            <div class="cert-brand-lockup">
+              <span class="cert-seal-dot">VC</span>
+              <div>
+                <div class="cert-issuer" id="certIssuerName">Issuing Institution</div>
+                <div class="cert-chain-tag">Verified Soulbound Credential · Avalanche C-Chain</div>
+              </div>
+            </div>
+            <div class="cert-token-pill" id="certTokenBadge">Token #1</div>
+          </div>
+
+          <div class="cert-body">
+            <p class="cert-eyebrow">CERTIFICATE OF CREDENTIAL</p>
+            <p class="cert-subline">This certifies that</p>
+            <h2 class="cert-recipient" id="certRecipientName">Recipient Name</h2>
+            <p class="cert-subline">has been awarded the verified credential</p>
+            <h3 class="cert-title" id="certCredTitle">Credential Title</h3>
+            <span class="cert-category-badge" id="certCategory">Category</span>
+          </div>
+
+          <div class="cert-bottom-row">
+            <div class="cert-details">
+              <div><strong>Issued On:</strong> <span id="certIssuedDate">—</span></div>
+              <div><strong>Holder Wallet:</strong> <code id="certRecipientWallet">—</code></div>
+              <div><strong>SHA-256 Fingerprint:</strong> <code id="certDocHash">—</code></div>
+              <div><strong>Contract:</strong> <code id="certContractAddr">—</code></div>
+            </div>
+            <div class="cert-qr-box">
+              <div id="certModalQr" class="qr-wrap"></div>
+              <span>Scan to Verify On-Chain</span>
+            </div>
+          </div>
+        </div>
+      </article>
+    </div>
+  </div>
+
+  <footer class="footer no-print">
+    <div>Built at BASECAMP 2026 (GDGoC GIKI) · <strong>Team HAZE</strong> · Secured on Avalanche C-Chain</div>
+    <div class="footer-links">
+      <a id="footerExplorerLink" href="https://explorer-test.avax.network/c-chain" target="_blank" rel="noopener">Fuji Explorer ↗</a>
+      <span id="devSettings" style="display:contents">
+        <span>·</span>
+        <button type="button" id="toggleConfigBtn" class="link-btn">Contract settings</button>
+      </span>
+      <span>·</span>
+      <button type="button" class="tab-btn admin-footer-tab" data-tab="adminTab">Admin settings</button>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
